@@ -1,6 +1,22 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>DailyLedger · 即時發票掃描</title><style>
-body{font:16px/1.6 system-ui,sans-serif;background:#f4efe6;color:#453a2f;max-width:680px;margin:auto;padding:20px}h1{font-size:23px}video{width:100%;max-height:60vh;background:#231f1a;border-radius:18px}button,textarea{font:inherit;box-sizing:border-box;border:1px solid #bfae9b;border-radius:10px;padding:10px;width:100%;margin:6px 0}button{background:#755431;color:white}textarea{background:white;color:#453a2f}small{display:block}button:disabled{opacity:.5}
-</style></head><body><h1>同張發票雙碼掃描</h1><p>相機畫面只在本機辨識，不上傳或儲存。請把左右兩碼完整放在畫面內。</p><video id="v" autoplay muted playsinline></video><p id="status" role="status">按下開始後允許相機權限。</p><button id="start">開始掃描</button><button id="cancel">停止相機</button><section id="result" hidden><b>已辨識；若未返回帳本，複製兩碼至帳本。</b><textarea id="left" readonly aria-label="左碼"></textarea><button id="copyL">複製左碼</button><textarea id="right" readonly aria-label="右碼"></textarea><button id="copyR">複製右碼</button></section>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>DailyLedger · 即時發票掃描</title><style>
+*{box-sizing:border-box}body{margin:0;color:#fff;background:#191916;font:16px/1.55 system-ui,sans-serif}
+#v{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+main{display:flex;flex-direction:column;justify-content:space-between;min-height:100vh;min-height:100dvh;padding:max(18px,env(safe-area-inset-top)) 20px max(22px,env(safe-area-inset-bottom));background:linear-gradient(#0009,transparent 32%,transparent 62%,#000c)}
+header,footer{width:min(100%,560px);margin-inline:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}footer{flex-direction:column;text-align:center}h1{font-size:18px;font-weight:600}
+button,textarea{font:inherit;border:none;padding:11px 18px;border-radius:14px}button{cursor:pointer;background:#fff1d8;color:#47341e;font-weight:600}#cancel{color:white;background:#ffffff26;border:1px solid #fff5}
+#guide{display:flex;gap:6%;width:min(88vw,75vh,540px);align-self:center;pointer-events:none}
+#guide i{flex:1;aspect-ratio:1;border-radius:18px;border:2px solid #ffedc2;box-shadow:0 0 0 1px #0003,inset 0 0 18px #0002}
+#status{margin:0;background:#161512c9;padding:10px 16px;border-radius:15px;overflow-wrap:anywhere}
+#result{width:100%;padding:14px;background:#231e19;border-radius:15px}textarea{display:block;width:100%;font-size:13px;margin:10px 0}small{color:#efdfc8}body.done #guide,body.done video,[hidden]{display:none!important}
+</style></head><body>
+<video id="v" autoplay muted playsinline></video>
+<main><header><h1>同張發票雙碼掃描</h1><button id="cancel">取消</button></header>
+<div id="guide" aria-hidden="true"><i></i><i></i></div>
+<footer><p id="status" role="status">正在開啟相機…</p>
+<button id="start" hidden>開始掃描</button>
+<section id="result" hidden><small>若無法自動返回，可將兩碼貼回帳本。</small>
+<textarea id="left" readonly aria-label="左碼"></textarea><button id="copyL">複製左碼</button><textarea id="right" readonly aria-label="右碼"></textarea><button id="copyR">複製右碼</button></section>
+<small>在手機上辨識，不上傳影像</small></footer></main>
 <script>
 /* jsQR 1.4.0, Apache-2.0 (see scanner/vendor/LICENSE). */
 (function webpackUniversalModuleDefinition(root, factory) {
@@ -10174,7 +10190,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
    if(!active){s.getTracks().forEach(t=>t.stop());return}
    stream=s;video.srcObject=s;await video.play();if(active)frame()
-  }catch(e){stop();report('無法開啟相機：'+(e.message||'權限不足')+'。請允許相機權限，或使用獨立 HTTPS 掃描頁／貼上雙碼。')}})();
+  }catch(e){stop();report('無法開啟相機：'+(e.message||'權限不足')+'。請允許相機權限後重試，或返回帳本貼上雙碼。')}})();
   return stop;
  }
  root.DailyQR={decode,pair,software,camera,cameraAllowed};
@@ -10182,15 +10198,41 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
 </script>
 <script>
-const $=id=>document.getElementById(id),params=new URLSearchParams(location.hash.slice(1));let nonce=params.get('nonce'),origin=params.get('origin'),stop=null;
-try{const u=new URL(origin);if(u.protocol!=='https:'||u.origin!==origin||!/^r[0-9a-z]{28}$/.test(nonce))throw Error()}catch(e){origin=null;nonce=null}
-const end=()=>{if(stop)stop();stop=null};
-$('start').onclick=()=>{end();$('result').hidden=true;stop=DailyQR.camera($('v'),t=>$('status').textContent=t,p=>{
- end();$('left').value=p.left;$('right').value=p.right;$('result').hidden=false;$('status').textContent=p.decoded.id+' · '+p.decoded.items.length+' 筆 · NT$ '+p.decoded.total;
- if(origin&&window.opener){window.opener.postMessage({type:'daily-qr',nonce,left:p.left,right:p.right},origin);$('status').textContent+=' — 已送出，等待帳本確認'}
-})};
-$('cancel').onclick=()=>{end();$('status').textContent='已停止'};
-window.addEventListener('message',e=>{if(e.origin===origin&&e.source===window.opener&&e.data?.type==='daily-qr-ack'&&e.data.nonce===nonce){$('status').textContent='已返回帳本，可關閉此頁。';window.close()}});
-for(const [button,field] of [['copyL','left'],['copyR','right']])$(button).onclick=async()=>{try{await navigator.clipboard.writeText($(field).value);$('status').textContent='已複製'}catch(e){$(field).focus();$(field).select();$('status').textContent='請長按複製'}};
-window.addEventListener('pagehide',end);document.addEventListener('visibilitychange',()=>{if(document.hidden)end()});
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.hash.slice(1)),nonce=params.get('nonce'),target=params.get('origin');
+let stop=null,timer=null,waiting=false,finished=false;
+const trusted=(()=>{
+ try{
+  const u=new URL(target);
+  return !!window.opener&&u.origin===target&&u.protocol==='https:'&&
+   (u.hostname==='script.google.com'||/(^|\.)script\.googleusercontent\.com$/.test(u.hostname)||/^[a-z0-9-]+-script\.googleusercontent\.com$/.test(u.hostname))&&/^r[0-9a-z]{28}$/.test(nonce)
+ }catch{return false}
+})();
+function say(t){$('status').textContent=t}
+function end(){if(stop)stop();stop=null}
+function exitScan(msg){finished=true;end();clearTimeout(timer);waiting=false;document.body.classList.add('done');$('start').hidden=true;$('result').hidden=true;$('cancel').textContent='關閉';say(msg+'，可切回帳本。');if(window.opener)window.close()}
+function fallback(){if(finished)return;$('result').hidden=false;$('start').hidden=false;$('start').textContent='重新掃描';say('已辨識，尚未收到帳本回覆')}
+function send(msg){
+ if(!trusted||!window.opener||window.opener.closed)return false;
+ try{window.opener.postMessage({...msg,nonce},target);return true}catch{return false}
+}
+function begin(){
+ end();clearTimeout(timer);waiting=false;finished=false;
+ $('start').hidden=true;$('result').hidden=true;document.body.classList.remove('done');say('正在開啟相機…');
+ stop=DailyQR.camera($('v'),t=>{say(t);if(t.startsWith('無法開啟'))$('start').hidden=false},p=>{
+  end();document.body.classList.add('done');$('left').value=p.left;$('right').value=p.right;
+  say('已辨識 '+p.decoded.items.length+' 筆，正在返回帳本…');
+  waiting=send({type:'daily-qr',left:p.left,right:p.right});
+  if(waiting)timer=setTimeout(fallback,3500);else fallback()
+ })
+}
+$('start').onclick=begin;
+$('cancel').onclick=()=>{if(!finished)send({type:'daily-qr-cancel'});exitScan(finished?'請返回帳本':'已取消掃描')};
+window.addEventListener('message',e=>{
+ if(!trusted||!waiting||e.origin!==target||e.source!==window.opener||e.data?.type!=='daily-qr-ack'||e.data.nonce!==nonce)return;
+ exitScan(({duplicate:'發票已入帳',void:'請確認是否恢復發票',invalid:'請核對發票',cancel:'已取消'})[e.data.status]||'已送達帳本')
+});
+for(const [button,field] of [['copyL','left'],['copyR','right']])$(button).onclick=async()=>{try{await navigator.clipboard.writeText($(field).value);say('已複製')}catch{$(field).select();say('請長按複製')}};
+window.addEventListener('pagehide',end);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stop){end();say('相機已暫停');$('start').hidden=false}});
+if(trusted)begin();else{$('start').hidden=false;say('請按開始掃描並允許相機權限')}
 </script></body></html>
