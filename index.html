@@ -10127,21 +10127,36 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 (function(root){
  'use strict';
  function decode(left,right=''){
+  if(typeof left!=='string'||typeof right!=='string'||left.length+right.length>9000)throw Error('QR 格式不符');
+  if(left.startsWith('**'))[left,right]=[right,left];
   const id=left.slice(0,10),dt=left.slice(10,17),hex=left.slice(29,37);
   if(!/^[A-Z]{2}\d{8}$/.test(id)||!/^\d{7}$/.test(dt)||!/^\d{4}$/.test(left.slice(17,21))||!(/^[a-f\d]{8}$/i.test(hex))||left[77]!==':'||(right&&!right.startsWith('**')))throw Error('QR 格式不符');
   if(left.slice(37,45)!=='00000000')throw Error('含買方統編，暫不匯入個人消費。');
   const d=(1911+Number(dt.slice(0,3)))+'-'+dt.slice(3,5)+'-'+dt.slice(5),total=parseInt(hex,16);
   if(!/^20\d\d-\d\d-\d\d$/.test(d)||!Number.isFinite(Date.parse(d))||new Date(d).toISOString().slice(0,10)!==d||!total||total>99999999)throw Error('日期或金額不符');
-  const fields=(left.slice(78)+right.slice(2)).split(':'),count=Number(fields[1]);
-  if(!Number.isInteger(count)||count<1||count>30||count!==Number(fields[2]))throw Error('品項不完整');
-  const items=[];
-  for(let i=0;i<count;i++){
-   const [n,q,u]=fields.slice(4+3*i,7+3*i),a=Number(q)*Number(u);
-   if(!n||n.length>80||/^[=+@-]|�/.test(n)||!q||!u||!Number.isSafeInteger(a)||a<=0||a>99999999||Number(q)<=0)throw Error('品項或金額不符');
-   items.push({n,a,d,bill:id,total})
+  const a=left.slice(78),b=right.slice(2),joins=new Set([a+b]);
+  if(a.endsWith(':')&&b.startsWith(':'))joins.add(a+b.slice(1));
+  if(b&&!a.endsWith(':')&&!b.startsWith(':'))joins.add(a+':'+b);
+  // Some hand-merged scans include an extra right-hand marker after a price.
+  for(const v of [...joins])if(/\d\s+\*\*:/.test(v))joins.add(v.replace(/(\d)\s+\*\*:/,'$1:'));
+  const hits=new Map();let reason='品項不完整，請核對左右碼';
+  for(const joined of joins){
+   const f=joined.split(':').map(x=>x.trim()),count=Number(f[1]);
+   if(!/^\d+$/.test(f[1])||!/^\d+$/.test(f[2])||count<1||count>100||count!==Number(f[2])||!/^\d+$/.test(f[3]))continue;
+   if(f.length<4+3*count||f.slice(4+3*count).some(Boolean))continue;
+   const items=[],cuts=[];let net=0,ok=true;
+   for(let i=4;i<4+count*3;i+=3){
+    const [n,q,u]=f.slice(i,i+3),value=Number(q)*Number(u),amount=Math.round(value);
+    if(!n||n.length>80||/^[=+@-]|�|[\x00-\x1f]/.test(n)||!/^\d+(?:\.\d+)?$/.test(q)||!/^[-+]?\d+(?:\.\d+)?$/.test(u)||!(Number(q)>0)||!Number.isSafeInteger(amount)||Math.abs(value-amount)>1e-7||Math.abs(amount)>99999999){ok=false;break}
+    if(amount<0)cuts.push({n,a:-amount});else items.push({n,a:amount,d,bill:id,total});
+    net+=amount;
+   }
+   if(!ok){reason='品項或金額不符';continue}
+   if(net!==total||!items.length){reason='發票淨額無法核對（折扣或品項不足）';continue}
+   hits.set(JSON.stringify([items,cuts]),{id,d,total,items,cuts,count});
   }
-  if(fields.slice(4+count*3).some(Boolean)||items.reduce((s,r)=>s+r.a,0)!==total)throw Error('發票淨額無法核對（折扣或品項不足）');
-  return {id,d,total,items}
+  if(hits.size!==1)throw Error(hits.size?'品項分界不明，請核對原始發票':reason);
+  return hits.values().next().value
  }
  function pair(codes){
   const uniq=[...new Set(codes.filter(x=>typeof x==='string'))],l=uniq.filter(x=>/^[A-Z]{2}\d{8}/.test(x)),r=uniq.filter(x=>x.startsWith('**'));
