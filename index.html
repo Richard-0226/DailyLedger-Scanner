@@ -11,11 +11,11 @@ button,textarea{font:inherit;border:none;padding:11px 18px;border-radius:14px}bu
 #cameraPanel{width:100%;max-width:560px;background:#161512df;border-radius:12px;padding:9px 12px;text-align:left}#cameraPanel summary{cursor:pointer;font-size:14px;color:#ffedc2}#cameraPanel select{display:block;width:100%;margin:8px 0;padding:9px;background:#fff1d8;color:#47341e;border-radius:8px;font:inherit}#cameraDiag{display:block;font-size:12px;overflow-wrap:anywhere;margin:6px 0;white-space:pre-wrap}#refocus{font-size:13px;padding:8px 12px}
 </style></head><body>
 <video id="v" autoplay muted playsinline></video>
-<main><header><h1>同張發票雙碼掃描</h1><button id="cancel">取消</button></header>
+<main><header><h1>同張發票雙碼掃描 <small style="font-size:11px">AF3</small></h1><button id="cancel">取消</button></header>
 <div id="guide" aria-hidden="true"><i></i><i></i></div>
 <footer><p id="status" role="status">正在開啟相機…</p>
 <button id="start" hidden>開始掃描</button>
-<details id="cameraPanel" hidden><summary>相機設定・鏡頭與對焦</summary><label for="cameraChoice">選擇鏡頭</label><select id="cameraChoice"><option value="">預設後鏡頭</option></select><small id="cameraDiag" role="status"></small><button id="refocus" type="button" hidden>重新對焦</button></details>
+<details id="cameraPanel" hidden><summary>相機設定・鏡頭與對焦</summary><label for="cameraChoice">選擇鏡頭（記住此瀏覽器的選擇）</label><select id="cameraChoice"><option value="">預設後鏡頭</option></select><small id="cameraDiag" role="status"></small><button id="refocus" type="button" hidden>重新對焦</button></details>
 <section id="result" hidden><small>若無法自動返回，可將兩碼貼回帳本。</small>
 <textarea id="left" readonly aria-label="左碼"></textarea><button id="copyL">複製左碼</button><textarea id="right" readonly aria-label="右碼"></textarea><button id="copyR">複製右碼</button></section>
 <small>在手機上辨識，不上傳影像</small></footer></main>
@@ -10228,7 +10228,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 </script>
 <script>
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.hash.slice(1)),nonce=params.get('nonce'),target=params.get('origin');
-let stop=null,timer=null,waiting=false,finished=false,deviceId="",epoch=0,focusBusy=false;
+const cameraPreferenceKey='dailyLedgerPreferredCamera';
+function readCameraPreference(){try{return localStorage.getItem(cameraPreferenceKey)||''}catch(e){return ''}}
+function saveCameraPreference(id){try{if(id)localStorage.setItem(cameraPreferenceKey,id);else localStorage.removeItem(cameraPreferenceKey)}catch(e){}}
+let stop=null,timer=null,waiting=false,finished=false,deviceId=readCameraPreference(),epoch=0,focusBusy=false;
 const trusted=(()=>{
  try{
   const u=new URL(target);
@@ -10249,7 +10252,7 @@ function describe(track,extra=''){
 }
 async function cameraReady(stream,generation){
  if(generation!==epoch||$('v').srcObject!==stream)return;
- const track=currentTrack();$('cameraPanel').hidden=false;describe(track);
+ const track=currentTrack();$('cameraPanel').hidden=false;if(track&&deviceId)saveCameraPreference(deviceId);describe(track);
  const select=$('cameraChoice');select.replaceChildren(new Option('預設後鏡頭',''));
  // Keep the currently requested selection available even if enumeration fails.
  if(deviceId)select.add(new Option(track?.label||'目前指定鏡頭',deviceId));
@@ -10265,7 +10268,7 @@ async function cameraReady(stream,generation){
   select.value=current||'';
  }catch(e){/* enumeration unsupported; retain default and diagnostics */}
 }
-$('cameraChoice').onchange=()=>{deviceId=$('cameraChoice').value;begin()};
+$('cameraChoice').onchange=()=>{deviceId=$('cameraChoice').value;if(!deviceId)saveCameraPreference('');begin()};
 $('refocus').onclick=async()=>{
  const t=currentTrack(),g=epoch;if(!t||focusBusy)return;
  const modes=capabilities(t).focusMode||[];const mode=modes.includes('continuous')?'continuous':modes.includes('single-shot')?'single-shot':'';
@@ -10286,7 +10289,7 @@ function send(msg){
 function begin(){
  end();clearTimeout(timer);waiting=false;finished=false;const generation=epoch;
  $('start').hidden=true;$('result').hidden=true;document.body.classList.remove('done');say('正在開啟相機…');
- stop=DailyQR.camera($('v'),t=>{say(t);if(t.startsWith('無法開啟')){if(deviceId){deviceId='';say(t+' 再次開始將使用預設後鏡頭。')}$('start').textContent='重新開啟相機';$('start').hidden=false}},p=>{
+ stop=DailyQR.camera($('v'),t=>{say(t);if(t.startsWith('無法開啟')){if(deviceId){deviceId='';saveCameraPreference('');say(t+' 再次開始將使用預設後鏡頭。')}$('start').textContent='重新開啟相機';$('start').hidden=false}},p=>{
   end();document.body.classList.add('done');$('left').value=p.left;$('right').value=p.right;
   say('已辨識 '+p.decoded.items.length+' 筆，正在返回帳本…');
   waiting=send({type:'daily-qr',left:p.left,right:p.right});
