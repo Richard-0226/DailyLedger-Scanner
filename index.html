@@ -7,13 +7,15 @@ button,textarea{font:inherit;border:none;padding:11px 18px;border-radius:14px}bu
 #guide{display:flex;gap:6%;width:min(88vw,75vh,540px);align-self:center;pointer-events:none}
 #guide i{flex:1;aspect-ratio:1;border-radius:18px;border:2px solid #ffedc2;box-shadow:0 0 0 1px #0003,inset 0 0 18px #0002}
 #status{margin:0;background:#161512c9;padding:10px 16px;border-radius:15px;overflow-wrap:anywhere}
-#result{width:100%;padding:14px;background:#231e19;border-radius:15px}textarea{display:block;width:100%;font-size:13px;margin:10px 0}small{color:#efdfc8}body.done #guide,body.done video,[hidden]{display:none!important}
+#result{width:100%;padding:14px;background:#231e19;border-radius:15px}textarea{display:block;width:100%;font-size:13px;margin:10px 0}small{color:#efdfc8}body.done #guide,body.done video,body.done #cameraPanel,[hidden]{display:none!important}
+#cameraPanel{width:100%;max-width:560px;background:#161512df;border-radius:12px;padding:9px 12px;text-align:left}#cameraPanel summary{cursor:pointer;font-size:14px;color:#ffedc2}#cameraPanel select{display:block;width:100%;margin:8px 0;padding:9px;background:#fff1d8;color:#47341e;border-radius:8px;font:inherit}#cameraDiag{display:block;font-size:12px;overflow-wrap:anywhere;margin:6px 0;white-space:pre-wrap}#refocus{font-size:13px;padding:8px 12px}
 </style></head><body>
 <video id="v" autoplay muted playsinline></video>
 <main><header><h1>同張發票雙碼掃描</h1><button id="cancel">取消</button></header>
 <div id="guide" aria-hidden="true"><i></i><i></i></div>
 <footer><p id="status" role="status">正在開啟相機…</p>
 <button id="start" hidden>開始掃描</button>
+<details id="cameraPanel" hidden><summary>相機設定・鏡頭與對焦</summary><label for="cameraChoice">選擇鏡頭</label><select id="cameraChoice"><option value="">預設後鏡頭</option></select><small id="cameraDiag" role="status"></small><button id="refocus" type="button" hidden>重新對焦</button></details>
 <section id="result" hidden><small>若無法自動返回，可將兩碼貼回帳本。</small>
 <textarea id="left" readonly aria-label="左碼"></textarea><button id="copyL">複製左碼</button><textarea id="right" readonly aria-label="右碼"></textarea><button id="copyR">複製右碼</button></section>
 <small>在手機上辨識，不上傳影像</small></footer></main>
@@ -10190,7 +10192,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
    await track.applyConstraints({...current,advanced:[...(current.advanced||[]),{focusMode:'continuous'}]});
   }catch(e){/* autofocus is optional; keep scanning even if it fails */}
  }
- function camera(video,report,complete){
+ function camera(video,report,complete,options={}){
   let stream=null,active=true,tm=null,detector=null;
   const stop=()=>{active=false;clearTimeout(tm);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null};
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -10214,9 +10216,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   (async()=>{try{
    if(!cameraAllowed())throw Error('目前頁面未獲相機權限');
    if(typeof root.BarcodeDetector==='function')try{detector=new root.BarcodeDetector({formats:['qr_code']})}catch(e){}
-   const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+   const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...(options.deviceId?{deviceId:{exact:options.deviceId}}:{facingMode:{ideal:'environment'}}),width:{ideal:1280},height:{ideal:720}}});
    if(!active){s.getTracks().forEach(t=>t.stop());return}
-   stream=s;video.srcObject=s;await video.play();if(active){void continuousFocus(s);frame()}
+   stream=s;video.srcObject=s;await video.play();if(active){frame();if(active){try{options.onReady?.(s)}catch(e){}void continuousFocus(s).then(()=>{if(active)try{options.onFocus?.(s)}catch(e){}})}}
   }catch(e){stop();report('無法開啟相機：'+(e.message||'權限不足')+'。請允許相機權限後重試，或返回帳本貼上雙碼。')}})();
   return stop;
  }
@@ -10226,7 +10228,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 </script>
 <script>
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.hash.slice(1)),nonce=params.get('nonce'),target=params.get('origin');
-let stop=null,timer=null,waiting=false,finished=false;
+let stop=null,timer=null,waiting=false,finished=false,deviceId="",epoch=0,focusBusy=false;
 const trusted=(()=>{
  try{
   const u=new URL(target);
@@ -10235,7 +10237,46 @@ const trusted=(()=>{
  }catch{return false}
 })();
 function say(t){$('status').textContent=t}
-function end(){if(stop)stop();stop=null}
+function end(){epoch++;if(stop)stop();stop=null;$('cameraPanel').hidden=true;focusBusy=false;$('refocus').disabled=false}
+function currentTrack(){return $('v').srcObject?.getVideoTracks?.()[0]}
+function capabilities(track){try{return track?.getCapabilities?.()||{}}catch{return {}}}
+function settings(track){try{return track?.getSettings?.()||{}}catch{return {}}}
+function describe(track,extra=''){
+ if(!track||track!==currentTrack())return;
+ const c=capabilities(track),s=settings(track),m=Array.isArray(c.focusMode)?c.focusMode:[];
+ $('cameraDiag').textContent='目前鏡頭：'+(track.label||'瀏覽器未提供名稱')+'\n支援對焦：'+(m.length?m.join(', '):'瀏覽器未公開')+'\n目前模式：'+(s.focusMode||'瀏覽器未公開')+(s.width&&s.height?'\n解析度：'+s.width+' × '+s.height:'')+(extra?'\n'+extra:'');
+ $('refocus').hidden=typeof track.applyConstraints!=='function'||!m.some(x=>x==='continuous'||x==='single-shot');
+}
+async function cameraReady(stream,generation){
+ if(generation!==epoch||$('v').srcObject!==stream)return;
+ const track=currentTrack();$('cameraPanel').hidden=false;describe(track);
+ const select=$('cameraChoice');select.replaceChildren(new Option('預設後鏡頭',''));
+ // Keep the currently requested selection available even if enumeration fails.
+ if(deviceId)select.add(new Option(track?.label||'目前指定鏡頭',deviceId));
+ select.value=deviceId;
+ try{
+  const devices=await navigator.mediaDevices.enumerateDevices();
+  if(generation!==epoch||$('v').srcObject!==stream)return;
+  select.replaceChildren(new Option('預設後鏡頭',''));
+  const cameras=devices.filter(d=>d.kind==='videoinput'&&d.deviceId);
+  cameras.forEach((d,i)=>select.add(new Option(d.label||('相機 '+(i+1)),d.deviceId)));
+  const current=settings(track).deviceId||deviceId;
+  if(current&&!cameras.some(d=>d.deviceId===current))select.add(new Option(track?.label||'目前鏡頭',current));
+  select.value=current||'';
+ }catch(e){/* enumeration unsupported; retain default and diagnostics */}
+}
+$('cameraChoice').onchange=()=>{deviceId=$('cameraChoice').value;begin()};
+$('refocus').onclick=async()=>{
+ const t=currentTrack(),g=epoch;if(!t||focusBusy)return;
+ const modes=capabilities(t).focusMode||[];const mode=modes.includes('continuous')?'continuous':modes.includes('single-shot')?'single-shot':'';
+ if(!mode)return;focusBusy=true;$('refocus').disabled=true;
+ try{
+  const c=t.getConstraints?.()||{};
+  await t.applyConstraints({...c,advanced:[...(c.advanced||[]).filter(x=>!('focusMode' in x)),{focusMode:mode}]});
+  if(g===epoch)describe(t,'已要求 '+mode+' 對焦');
+ }catch(e){if(g===epoch)describe(t,'對焦指令未成功')}
+ finally{if(g===epoch){focusBusy=false;$('refocus').disabled=false}}
+};
 function exitScan(msg){finished=true;end();clearTimeout(timer);waiting=false;document.body.classList.add('done');$('start').hidden=true;$('result').hidden=true;$('cancel').textContent='關閉';say(msg+'，可切回帳本。');if(window.opener)window.close()}
 function fallback(){if(finished)return;$('result').hidden=false;$('start').hidden=false;$('start').textContent='重新掃描';say('已辨識，尚未收到帳本回覆')}
 function send(msg){
@@ -10243,14 +10284,14 @@ function send(msg){
  try{window.opener.postMessage({...msg,nonce},target);return true}catch{return false}
 }
 function begin(){
- end();clearTimeout(timer);waiting=false;finished=false;
+ end();clearTimeout(timer);waiting=false;finished=false;const generation=epoch;
  $('start').hidden=true;$('result').hidden=true;document.body.classList.remove('done');say('正在開啟相機…');
- stop=DailyQR.camera($('v'),t=>{say(t);if(t.startsWith('無法開啟'))$('start').hidden=false},p=>{
+ stop=DailyQR.camera($('v'),t=>{say(t);if(t.startsWith('無法開啟')){if(deviceId){deviceId='';say(t+' 再次開始將使用預設後鏡頭。')}$('start').textContent='重新開啟相機';$('start').hidden=false}},p=>{
   end();document.body.classList.add('done');$('left').value=p.left;$('right').value=p.right;
   say('已辨識 '+p.decoded.items.length+' 筆，正在返回帳本…');
   waiting=send({type:'daily-qr',left:p.left,right:p.right});
   if(waiting)timer=setTimeout(fallback,3500);else fallback()
- })
+ },{deviceId,onReady:s=>cameraReady(s,generation),onFocus:s=>{if(generation===epoch)describe(currentTrack())}})
 }
 $('start').onclick=begin;
 $('cancel').onclick=()=>{if(!finished)send({type:'daily-qr-cancel'});exitScan(finished?'請返回帳本':'已取消掃描')};
